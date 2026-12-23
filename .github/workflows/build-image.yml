@@ -114,6 +114,7 @@ jobs:
             *) echo "::error::$TAG is not a vX.Y.Z release tag"; exit 1 ;;
           esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "Release: ${TAG:-none}"
 
@@ -174,6 +175,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.tag }},enable=${{ steps.release.outputs.tag != '' && steps.release.outputs.float_minor == 'true' }}
             type=semver,pattern={{major}},value=${{ steps.release.outputs.tag }},enable=${{ steps.release.outputs.tag != '' && steps.release.outputs.float_major == 'true' }}
             type=raw,value=${{ steps.release.outputs.version }}-{{date 'YYYYMMDD-HHmmss'}},enable=${{ steps.release.outputs.tag != '' }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.release.outputs.revision }}
           flavor: |
             latest=${{ steps.release.outputs.tag != '' && steps.release.outputs.float_latest == 'true' }}
 
