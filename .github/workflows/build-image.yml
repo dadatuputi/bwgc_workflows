@@ -243,6 +243,23 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Check the pushed image is the one tested
+        if: github.event_name != 'pull_request'
+        env:
+          PUSHED: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$PUSHED" >/dev/null
+          TESTED_LAYERS=$(docker image inspect "$TEST_IMAGE" --format '{{json .RootFS.Layers}}')
+          PUSHED_LAYERS=$(docker image inspect "$PUSHED" --format '{{json .RootFS.Layers}}')
+          if [ "$TESTED_LAYERS" != "$PUSHED_LAYERS" ]; then
+            echo "::error::The pushed image's layers differ from the tested image's; not scanning or signing it."
+            echo "tested: $TESTED_LAYERS"
+            echo "pushed: $PUSHED_LAYERS"
+            exit 1
+          fi
+          echo "Pushed $PUSHED has the tested layers."
+
       # Run Trivy vulnerability scanner on the built image
       - name: Run Trivy vulnerability scanner
         if: github.event_name != 'pull_request'

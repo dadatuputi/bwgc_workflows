@@ -1,0 +1,88 @@
+name: Tag a release
+
+# Tags the pushed commit as the next vX.Y.Z and outputs the tag, for the
+# caller to build. The bump comes from the merged pull request's label:
+# release:major, release:minor, release:none (skip), otherwise patch. The
+# first release is v1.0.0. The caller must grant contents: write and
+# pull-requests: read.
+
+on:
+  workflow_call:
+    inputs:
+      bump:
+        description: patch, minor or major; empty to read the merged pull request's label
+        type: string
+        default: ''
+    outputs:
+      tag:
+        description: The new tag, or empty when nothing was released
+        value: ${{ jobs.release.outputs.tag }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.version.outputs.next }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Work out the next version
+        id: version
+        env:
+          BUMP_INPUT: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BUMP_INPUT" ]; then
+            BUMP="$BUMP_INPUT"
+          else
+            LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null) | .labels[].name] | join(" ")' || true)
+            echo "Labels: ${LABELS:-none}"
+            case " $LABELS " in
+              *" release:none "*) echo "Labelled release:none; nothing to release."; exit 0 ;;
+              *" release:major "*) BUMP=major ;;
+              *" release:minor "*) BUMP=minor ;;
+              *) BUMP="patch" ;;
+            esac
+          fi
+          case "$BUMP" in
+            patch|minor|major) ;;
+            *) echo "::error::bump must be patch, minor or major, not $BUMP"; exit 1 ;;
+          esac
+
+          HEAD=$(git rev-parse HEAD)
+          if git tag --points-at "$HEAD" | grep -q '^v[0-9]'; then
+            echo "$HEAD is already tagged $(git tag --points-at "$HEAD" | head -1); nothing to release."
+            exit 0
+          fi
+
+          LAST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          if [ -z "$LAST" ]; then
+            NEXT=v1.0.0
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LAST#v}"
+            case "$BUMP" in
+              major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+              minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+              *)     PATCH=$((PATCH + 1)) ;;
+            esac
+            NEXT="v$MAJOR.$MINOR.$PATCH"
+          fi
+          echo "${LAST:-none} -> $NEXT ($BUMP) at $HEAD"
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+
+      - name: Tag and publish the release
+        if: steps.version.outputs.next != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.version.outputs.next }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: gh release create "$NEXT" --target "$SHA" --title "$NEXT" --generate-notes

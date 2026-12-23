@@ -61,7 +61,7 @@ jobs:
           elif printf '%s' "$LABELS" | grep -q '"release:minor"'; then
             BUMP=minor
           else
-            BUMP=patch
+            BUMP="patch"
           fi
 
           HEAD=$(git rev-parse HEAD)
