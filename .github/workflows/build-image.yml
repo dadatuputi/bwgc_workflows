@@ -115,6 +115,8 @@ jobs:
           esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          SCOPE=${TAG:-$REF_NAME}
+          echo "cache_scope=${SCOPE//\//-}" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "Release: ${TAG:-none}"
 
@@ -203,7 +205,7 @@ jobs:
           no-cache: true
           tags: ${{ env.TEST_IMAGE }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,scope=${{ steps.release.outputs.cache_scope }}
 
       # Newer runner kernels don't autoload legacy xtables, and containers can't.
       - name: Load the legacy iptables modules
@@ -243,8 +245,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ steps.release.outputs.cache_scope }}
+          cache-to: type=gha,mode=max,scope=${{ steps.release.outputs.cache_scope }}
 
       - name: Check the pushed image is the one tested
         if: github.event_name != 'pull_request'
