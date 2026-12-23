@@ -47,7 +47,7 @@ jobs:
 
           for _ in $(seq 60); do
             gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-              --jq "[.check_runs[] | select(.html_url | contains(\"/runs/$RUN_ID/\") | not)]" > checks.json
+              --jq "[.check_runs[] | select((.html_url | contains(\"/runs/$RUN_ID/\")) or (.name | endswith(\" / merge\")) | not)]" > checks.json
             if jq -e 'length > 0 and all(.status == "completed")' checks.json >/dev/null; then
               break
             fi

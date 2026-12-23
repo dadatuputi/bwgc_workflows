@@ -49,7 +49,7 @@ jobs:
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
           EOL=$(curl -fsS --max-time 30 https://alpinelinux.org/releases.json \
-            | jq -r --arg b "$BRANCH" '.release_branches[] | select(.rel_branch == $b) | .eol_date')
+            | jq -r --arg b "$BRANCH" '.release_branches[] | select(.rel_branch == $b) | .eol_date') || EOL=""
 
           if [ -z "$EOL" ] || [ "$EOL" = "null" ]; then
             echo "::warning::Could not determine an end-of-support date for $BRANCH"
