@@ -2,9 +2,10 @@ name: Tag a release
 
 # Tags the pushed commit as the next vX.Y.Z and outputs the tag, for the
 # caller to build. The bump comes from the merged pull request's label:
-# release:major, release:minor, release:none (skip), otherwise patch. The
-# first release is v1.0.0. The caller must grant contents: write and
-# pull-requests: read.
+# release:major, release:minor, release:none (skip), otherwise patch. A pull
+# request marked breaking (`type!:` or a BREAKING CHANGE footer) without
+# release:major fails instead of shipping as a patch. The first release is
+# v1.0.0. The caller must grant contents: write and pull-requests: read.
 
 on:
   workflow_call:
@@ -42,8 +43,9 @@ jobs:
           if [ -n "$BUMP_INPUT" ]; then
             BUMP="$BUMP_INPUT"
           else
-            LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
-              --jq '[.[] | select(.merged_at != null) | .labels[].name] | join(" ")' || true)
+            PULLS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq '[.[] | select(.merged_at != null)]' || echo '[]')
+            LABELS=$(jq -r '[.[].labels[].name] | join(" ")' <<< "$PULLS")
             echo "Labels: ${LABELS:-none}"
             case " $LABELS " in
               *" release:none "*) echo "Labelled release:none; nothing to release."; exit 0 ;;
@@ -51,6 +53,12 @@ jobs:
               *" release:minor "*) BUMP=minor ;;
               *) BUMP="patch" ;;
             esac
+            if [ "$BUMP" != major ] && jq -e 'any(.[];
+                (.title | test("^[a-z]+(\\([^)]*\\))?!:"))
+                or ((.body // "") | test("(^|\n)BREAKING[ -]CHANGE:")))' <<< "$PULLS" >/dev/null; then
+              echo "::error::The merged pull request is marked as a breaking change but has no release:major label. Nothing was released; label it and re-run, or tag the release by hand."
+              exit 1
+            fi
           fi
           case "$BUMP" in
             patch|minor|major) ;;
