@@ -14,7 +14,8 @@ name: Build, test and publish an image
 # Signing note: cosign's keyless certificate names the workflow that signed.
 # From here on that is this file in dadatuputi/bwgc_workflows, not the image
 # repository's own workflow. Anyone verifying with --certificate-identity
-# must use this file's path.
+# must use this file's path, plus --certificate-github-workflow-repository
+# to pin the image repository.
 
 on:
   workflow_call:
@@ -232,19 +233,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build and push Docker image with Buildx
-      # https://github.com/docker/build-push-action
-      # Every layer is already in the cache from the build above, so this is
-      # a re-tag and a push of the image the tests just passed on.
+      # Pushed by digest only. The tags move in the last step, once the
+      # image is checked, scanned and signed.
       - name: Build and push Docker image
         id: build-and-push
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
           cache-from: type=gha,scope=${{ steps.release.outputs.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ steps.release.outputs.cache_scope }}
 
@@ -316,3 +315,23 @@ jobs:
             sleep $((attempt * 15))
           done
           exit 1
+
+      - name: Point the tags at the signed digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build-and-push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          SOURCE="$REGISTRY/$IMAGE_NAME@$DIGEST"
+          ARGS=()
+          while IFS= read -r TAG; do
+            [ -n "$TAG" ] && ARGS+=(-t "$TAG")
+          done <<< "$TAGS"
+          docker buildx imagetools create --prefer-index=false "${ARGS[@]}" "$SOURCE"
+          while IFS= read -r TAG; do
+            [ -n "$TAG" ] || continue
+            GOT=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            [ "$GOT" = "$DIGEST" ] || { echo "::error::$TAG points at $GOT, not $DIGEST"; exit 1; }
+            echo "$TAG -> $DIGEST"
+          done <<< "$TAGS"

@@ -105,5 +105,8 @@ cosign's keyless certificate names the workflow that signed, which is now `build
 ```sh
 cosign verify ghcr.io/dadatuputi/bwgc_backup:master \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/dadatuputi/bwgc_workflows/\.github/workflows/build-image\.yml@'
+  --certificate-identity-regexp '^https://github.com/dadatuputi/bwgc_workflows/\.github/workflows/build-image\.yml@' \
+  --certificate-github-workflow-repository dadatuputi/bwgc_backup
 ```
+
+The last flag matters: without it, an image built by any repository that calls this public workflow would pass.
