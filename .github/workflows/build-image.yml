@@ -264,26 +264,6 @@ jobs:
           fi
           echo "Pushed $PUSHED has the tested layers."
 
-      # Run Trivy vulnerability scanner on the built image
-      - name: Run Trivy vulnerability scanner
-        if: github.event_name != 'pull_request'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}'
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH'
-          # Pin the scanner itself too. In March 2026, Trivy v0.69.4 to
-          # v0.69.6 were published with a credential stealer.
-          version: 'v0.74.0'
-
-      # Upload Trivy scan results to GitHub Security tab
-      - name: Upload Trivy scan results to GitHub Security tab
-        if: github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
-        with:
-          sarif_file: 'trivy-results.sarif'
-
       # Install the cosign tool except on PR
       # https://github.com/sigstore/cosign-installer
       - name: Install cosign
@@ -335,3 +315,23 @@ jobs:
             [ "$GOT" = "$DIGEST" ] || { echo "::error::$TAG points at $GOT, not $DIGEST"; exit 1; }
             echo "$TAG -> $DIGEST"
           done <<< "$TAGS"
+
+      # Run Trivy vulnerability scanner on the built image
+      - name: Run Trivy vulnerability scanner
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-and-push.outputs.digest }}'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          # Pin the scanner itself too. In March 2026, Trivy v0.69.4 to
+          # v0.69.6 were published with a credential stealer.
+          version: 'v0.74.0'
+
+      # Upload Trivy scan results to GitHub Security tab
+      - name: Upload Trivy scan results to GitHub Security tab
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
+        with:
+          sarif_file: 'trivy-results.sarif'
