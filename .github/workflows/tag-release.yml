@@ -56,7 +56,7 @@ jobs:
             if [ "$BUMP" != major ] && jq -e 'any(.[];
                 (.title | test("^[a-z]+(\\([^)]*\\))?!:"))
                 or ((.body // "") | test("(^|\n)BREAKING[ -]CHANGE:")))' <<< "$PULLS" >/dev/null; then
-              echo "::error::The merged pull request is marked as a breaking change but has no release:major label. Nothing was released; label it and re-run, or tag the release by hand."
+              echo "::error::The merged pull request is marked as a breaking change but has no release:major label. Nothing was released. Label it release:major and re-run this job, or run the release workflow by hand with bump: major."
               exit 1
             fi
           fi
