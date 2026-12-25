@@ -8,7 +8,7 @@ Each image repository used to carry its own copy of these files, and the copies 
 
 | Workflow | What it does | Caller must grant |
 | --- | --- | --- |
-| `build-image.yml` | Builds the image, runs the repository's `tests/run-tests.sh` against it, then (outside pull requests) pushes to GHCR, checks the pushed layers match the tested image, scans with Trivy, uploads the SARIF and signs the digest with cosign. | `contents: read`, `packages: write`, `id-token: write`, `security-events: write` |
+| `build-image.yml` | Builds the image, runs the repository's `tests/run-tests.sh` against it, then (outside pull requests) pushes it to GHCR by digest, checks the pushed layers match the tested image, signs the digest with cosign, and only then moves the tags to it. Trivy scans the published digest and uploads the SARIF last, as a report, not a gate. | `contents: read`, `packages: write`, `id-token: write`, `security-events: write` |
 | `check-for-updates.yml` | Reports `needs_build` when the base image's layers have moved or packages inside the published image are behind the index. Builds nothing itself. | `contents: read` |
 | `keepalive.yml` | Pushes an empty commit once the repository has been quiet for 50 days, so GitHub does not disable its scheduled workflows. | `contents: write` |
 | `tag-release.yml` | Tags the pushed commit as the next `vX.Y.Z` (from the merged pull request's `release:*` label, else patch) and outputs the tag for the caller to build. | `contents: write`, `pull-requests: read` |
@@ -105,5 +105,8 @@ cosign's keyless certificate names the workflow that signed, which is now `build
 ```sh
 cosign verify ghcr.io/dadatuputi/bwgc_backup:master \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/dadatuputi/bwgc_workflows/\.github/workflows/build-image\.yml@'
+  --certificate-identity-regexp '^https://github.com/dadatuputi/bwgc_workflows/\.github/workflows/build-image\.yml@' \
+  --certificate-github-workflow-repository dadatuputi/bwgc_backup
 ```
+
+The last flag matters: without it, an image built by any repository that calls this public workflow would pass.
