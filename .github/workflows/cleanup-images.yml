@@ -1,0 +1,41 @@
+name: Clean up old image versions
+
+# Keeps master, nightly, latest and every release tag (X, X.Y, X.Y.Z).
+# Deletes dated build tags and untagged images older than the window, with
+# their signatures and attestations. The caller must grant packages: write.
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Only list what would be deleted
+        type: boolean
+        default: true
+      older-than:
+        description: Keep anything newer than this, e.g. "30 days"
+        type: string
+        default: 30 days
+      package:
+        description: Package to clean; defaults to the calling repository's
+        type: string
+        default: ''
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cleanup-images-${{ inputs.package || github.event.repository.name }}
+    permissions:
+      packages: write
+    steps:
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: ${{ inputs.package || github.event.repository.name }}
+          dry-run: ${{ inputs.dry-run }}
+          older-than: ${{ inputs.older-than }}
+          use-regex: true
+          exclude-tags: '^(master|nightly|latest|\d+|\d+\.\d+|\d+\.\d+\.\d+)$'
+          delete-tags: '^(master|\d+\.\d+\.\d+)-\d{8}-\d{6}$'
+          delete-untagged: true
+          delete-orphaned-images: true
+          validate: true

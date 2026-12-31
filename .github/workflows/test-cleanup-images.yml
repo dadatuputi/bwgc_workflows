@@ -1,0 +1,116 @@
+name: Test the image cleanup on a throwaway package
+
+on:
+  push:
+    branches: [claude/project-thread-mh73gi]
+    paths: [.github/workflows/cleanup-images.yml, .github/workflows/test-cleanup-images.yml]
+
+env:
+  PKG: ghcr.io/dadatuputi/bwgc_cleanup_test
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      id-token: write
+    outputs:
+      digests: ${{ steps.push.outputs.digests }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.3'
+      - id: push
+        run: |
+          set -euo pipefail
+          publish() {
+            local name=$1; shift
+            mkdir -p "ctx-$name"
+            printf '%s %s\n' "$name" "$GITHUB_RUN_ID" > "ctx-$name/id"
+            printf 'FROM busybox:1.37\nCOPY id /id\n' > "ctx-$name/Dockerfile"
+            docker buildx build --sbom=true --metadata-file "meta-$name.json" \
+              --output "type=image,name=$PKG,push-by-digest=true,name-canonical=true,push=true" "ctx-$name"
+            local digest
+            digest=$(jq -r '."containerimage.digest"' "meta-$name.json")
+            cosign sign --yes "$PKG@$digest"
+            local args=()
+            for t in "$@"; do args+=(-t "$PKG:$t"); done
+            [ ${#args[@]} -eq 0 ] || docker buildx imagetools create --prefer-index=false "${args[@]}" "$PKG@$digest"
+            jq -cn --arg n "$name" --arg d "$digest" \
+              --argjson k "$(docker buildx imagetools inspect --raw "$PKG@$digest" | jq -c '[.manifests[]?.digest]')" \
+              '{($n): {digest: $d, kids: $k}}' >> digests
+          }
+          publish old 1.0.0 1.0.0-20260101-000000
+          publish cur 1.0.1 1.0 1 latest master nightly master-20260102-000000 1.0.1-20260102-000000
+          publish untagged
+          publish dated master-20260103-000000
+          publish other some-other-tag
+          echo "digests=$(jq -sc add digests)" >> "$GITHUB_OUTPUT"
+          cat digests
+
+  dry-run:
+    needs: publish
+    uses: ./.github/workflows/cleanup-images.yml
+    permissions:
+      packages: write
+    with:
+      package: bwgc_cleanup_test
+      older-than: 1 second
+      dry-run: true
+
+  cleanup:
+    needs: dry-run
+    uses: ./.github/workflows/cleanup-images.yml
+    permissions:
+      packages: write
+    with:
+      package: bwgc_cleanup_test
+      older-than: 1 second
+      dry-run: false
+
+  verify:
+    needs: [publish, cleanup]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.3'
+      - env:
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+        run: |
+          set -uo pipefail
+          fail=0
+          d() { jq -r --arg k "$1" '.[$k].digest' <<<"$DIGESTS"; }
+          kids() { jq -r --arg k "$1" '.[$k].kids[]' <<<"$DIGESTS"; }
+          sigtags() { local h=${1#sha256:}; echo "$PKG:sha256-$h.sig $PKG:sha256-$h"; }
+          exists() { docker buildx imagetools inspect --raw "$1" >/dev/null 2>&1; }
+          want() { if exists "$2"; then r=present; else r=gone; fi
+                   if [ "$r" = "$1" ]; then echo "ok   $2 $r"; else echo "FAIL $2 is $r, want $1"; fail=1; fi; }
+          for t in 1.0.0 1.0.1 1.0 1 latest master nightly some-other-tag; do want present "$PKG:$t"; done
+          for t in 1.0.0-20260101-000000 master-20260102-000000 1.0.1-20260102-000000 master-20260103-000000; do want gone "$PKG:$t"; done
+          for n in old cur other; do
+            for c in $(kids $n); do want present "$PKG@$c"; done
+            if cosign verify --certificate-identity-regexp '.*' \
+                 --certificate-oidc-issuer https://token.actions.githubusercontent.com "$PKG@$(d $n)" >/dev/null 2>&1; then
+              echo "ok   $n signature verifies"
+            else echo "FAIL $n signature does not verify"; fail=1; fi
+          done
+          for n in untagged dated; do
+            want gone "$PKG@$(d $n)"
+            for c in $(kids $n); do want gone "$PKG@$c"; done
+            for t in $(sigtags "$(d $n)"); do want gone "$t"; done
+          done
+          exit $fail
