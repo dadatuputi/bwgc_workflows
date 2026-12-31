@@ -99,8 +99,10 @@ jobs:
           exists() { docker buildx imagetools inspect --raw "$1" >/dev/null 2>&1; }
           want() { if exists "$2"; then r=present; else r=gone; fi
                    if [ "$r" = "$1" ]; then echo "ok   $2 $r"; else echo "FAIL $2 is $r, want $1"; fail=1; fi; }
-          for t in 1.0.0 1.0.1 1.0 1 latest master nightly some-other-tag; do want present "$PKG:$t"; done
-          for t in 1.0.0-20260101-000000 master-20260102-000000 1.0.1-20260102-000000 master-20260103-000000; do want gone "$PKG:$t"; done
+          # A dated tag on an image that keeps a release tag stays with it.
+          for t in 1.0.0 1.0.1 1.0 1 latest master nightly some-other-tag \
+                   1.0.0-20260101-000000 master-20260102-000000 1.0.1-20260102-000000; do want present "$PKG:$t"; done
+          want gone "$PKG:master-20260103-000000"
           for n in old cur other; do
             for c in $(kids $n); do want present "$PKG@$c"; done
             if cosign verify --certificate-identity-regexp '.*' \
