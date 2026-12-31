@@ -16,6 +16,7 @@ jobs:
       id-token: write
     outputs:
       digests: ${{ steps.push.outputs.digests }}
+      stamp: ${{ steps.push.outputs.stamp }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -46,10 +47,12 @@ jobs:
               --argjson k "$(docker buildx imagetools inspect --raw "$PKG@$digest" | jq -c '[.manifests[]?.digest]')" \
               '{($n): {digest: $d, kids: $k}}' >> digests
           }
-          publish old 1.0.0 1.0.0-20260101-000000
-          publish cur 1.0.1 1.0 1 latest master nightly master-20260102-000000 1.0.1-20260102-000000
+          d=$(date -u +%Y%m%d-%H%M)
+          publish old 1.0.0 "1.0.0-$d"01
+          publish cur 1.0.1 1.0 1 latest master nightly "master-$d"02 "1.0.1-$d"02
           publish untagged
-          publish dated master-20260103-000000
+          publish dated "master-$d"03
+          echo "stamp=$d" >> "$GITHUB_OUTPUT"
           publish other some-other-tag
           echo "digests=$(jq -sc add digests)" >> "$GITHUB_OUTPUT"
           cat digests
@@ -90,6 +93,7 @@ jobs:
           cosign-release: 'v3.1.3'
       - env:
           DIGESTS: ${{ needs.publish.outputs.digests }}
+          D: ${{ needs.publish.outputs.stamp }}
         run: |
           set -uo pipefail
           fail=0
@@ -101,8 +105,8 @@ jobs:
                    if [ "$r" = "$1" ]; then echo "ok   $2 $r"; else echo "FAIL $2 is $r, want $1"; fail=1; fi; }
           # A dated tag on an image that keeps a release tag stays with it.
           for t in 1.0.0 1.0.1 1.0 1 latest master nightly some-other-tag \
-                   1.0.0-20260101-000000 master-20260102-000000 1.0.1-20260102-000000; do want present "$PKG:$t"; done
-          want gone "$PKG:master-20260103-000000"
+                   "1.0.0-${D}01" "master-${D}02" "1.0.1-${D}02"; do want present "$PKG:$t"; done
+          want gone "$PKG:master-${D}03"
           for n in old cur other; do
             for c in $(kids $n); do want present "$PKG@$c"; done
             if cosign verify --certificate-identity-regexp '.*' \

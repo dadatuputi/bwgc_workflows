@@ -1,7 +1,7 @@
 name: Clean up old image versions
 
 # Keeps master, nightly, latest and every release tag (X, X.Y, X.Y.Z).
-# Deletes dated build tags and untagged images older than the window, with
+# Deletes dated build tags, claude-* test tags and untagged images older than the window, with
 # their signatures and attestations. The caller must grant packages: write.
 
 on:
@@ -35,7 +35,7 @@ jobs:
           older-than: ${{ inputs.older-than }}
           use-regex: true
           exclude-tags: '^(master|nightly|latest|\d+|\d+\.\d+|\d+\.\d+\.\d+)$'
-          delete-tags: '^(master|\d+\.\d+\.\d+)-\d{8}-\d{6}$'
+          delete-tags: '^((master|\d+\.\d+\.\d+)-\d{8}-\d{6}|claude-.+)$'
           delete-untagged: true
           delete-orphaned-images: true
           validate: true
